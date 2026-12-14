@@ -1,0 +1,12 @@
+groups:
+  - name: cartsearch
+    rules:
+      - record: cart:p95_seconds:5m
+        expr: histogram_quantile(0.95, sum by (le) (rate(cart_search_seconds_bucket[5m])))
+      - record: cart:zero_rate:5m
+        expr: sum(increase(cart_zero_total[5m])) / clamp_min(sum(increase(cart_queries_total[5m])), 1)
+      - record: cart:ctr:5m
+        expr: sum(increase(cart_clicks_total[5m])) / clamp_min(sum(increase(cart_queries_total[5m])), 1)
+      - alert: CartSearchDown
+        expr: up{job="cartsearch"} == 0
+        for: 1m

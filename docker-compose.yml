@@ -1,0 +1,137 @@
+name: cartsearch
+x-app: &app
+  image: cartsearch-local:1
+  build: .
+  environment: &settings
+    DATABASE_URL: postgresql://cart:${POSTGRES_PASSWORD:-cartsearch_demo}@db:5432/cart
+    PRODUCT_COUNT: ${PRODUCT_COUNT:-50000}
+    SEARCH_COUNT: ${SEARCH_COUNT:-25000}
+    ENCODER: ${ENCODER:-minilm}
+    LAKE_URI: ${LAKE_URI:-/lake}
+    KAFKA_BOOTSTRAP_SERVERS: ${KAFKA_BOOTSTRAP_SERVERS:-broker:9092}
+    KAFKA_OPTIONS: "${KAFKA_OPTIONS:-}"
+    PRODUCT_TOPIC: ${PRODUCT_TOPIC:-products.v1}
+    EVENT_TOPIC: ${EVENT_TOPIC:-events.v1}
+    SPARK_MASTER: ${SPARK_MASTER:-local[2]}
+    REFRESH_CRON: "${REFRESH_CRON:-15 * * * *}"
+  volumes:
+    - lake:/lake
+    - models:/models
+x-ready: &ready
+  bootstrap:
+    condition: service_completed_successfully
+
+services:
+  db:
+    image: pgvector/pgvector:pg16-bookworm
+    environment:
+      POSTGRES_USER: cart
+      POSTGRES_DB: cart
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-cartsearch_demo}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U cart -d cart -h 127.0.0.1"]
+      interval: 3s
+      timeout: 3s
+      retries: 40
+  broker:
+    image: docker.redpanda.com/redpandadata/redpanda:v26.3.2
+    command:
+      - redpanda
+      - start
+      - --mode
+      - dev-container
+      - --smp
+      - "1"
+      - --memory
+      - 1G
+      - --kafka-addr
+      - 0.0.0.0:9092
+      - --advertise-kafka-addr
+      - broker:9092
+    volumes:
+      - redpanda:/var/lib/redpanda/data
+    healthcheck:
+      test: ["CMD-SHELL", "rpk cluster health -X brokers=broker:9092 | grep -E 'Healthy:.+true'"]
+      interval: 5s
+      timeout: 8s
+      retries: 40
+  bootstrap:
+    <<: *app
+    depends_on:
+      db:
+        condition: service_healthy
+      broker:
+        condition: service_healthy
+    command:
+      - sh
+      - -ec
+      - |
+        python -m cartsearch.index
+        python -m cartsearch.stream topics
+        python -m cartsearch.generate
+        python -m cartsearch.pipeline
+  api:
+    <<: *app
+    depends_on: *ready
+    command: ["uvicorn","cartsearch.api:app","--host","0.0.0.0","--port","8000","--no-access-log"]
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request as u; u.urlopen('http://127.0.0.1:8000/health')"]
+      interval: 5s
+      timeout: 4s
+      retries: 30
+    restart: unless-stopped
+  consumer:
+    <<: *app
+    depends_on: *ready
+    command: ["python","-m","cartsearch.stream","consume"]
+    restart: unless-stopped
+  relay:
+    <<: *app
+    depends_on: *ready
+    command: ["python","-m","cartsearch.stream","relay"]
+    restart: unless-stopped
+  prometheus:
+    image: prom/prometheus:v3.5.0
+    ports: ["127.0.0.1:9090:9090"]
+    volumes:
+      - ./ops/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./ops/rules.yml:/etc/prometheus/cart-rules.yml:ro
+      - metrics:/prometheus
+  prefect:
+    <<: *app
+    profiles: [schedule]
+    environment:
+      PREFECT_HOME: /state
+      PREFECT_UI_API_URL: http://localhost:4200/api
+    volumes:
+      - orchestration:/state
+    command: ["prefect","server","start","--host","0.0.0.0"]
+    ports: ["127.0.0.1:4200:4200"]
+    healthcheck:
+      test: ["CMD","python","-c","import urllib.request as u; u.urlopen('http://127.0.0.1:4200/api/health')"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+  scheduler:
+    <<: *app
+    profiles: [schedule]
+    environment:
+      <<: *settings
+      PREFECT_API_URL: http://prefect:4200/api
+    depends_on:
+      <<: *ready
+      prefect:
+        condition: service_healthy
+    command: ["python","-m","cartsearch.schedule"]
+    restart: unless-stopped
+
+volumes:
+  postgres:
+  redpanda:
+  lake:
+  metrics:
+  models:
+  orchestration:

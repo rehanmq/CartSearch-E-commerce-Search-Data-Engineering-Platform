@@ -1,0 +1,29 @@
+{
+  "products": 50000,
+  "python": "3.12.15",
+  "platform": "Darwin arm64",
+  "results": {
+    "bm25": {
+      "ndcg@10": 0.9044,
+      "mrr@10": 0.91667,
+      "recall@10": 0.71,
+      "positive_queries": 60,
+      "zero_rate_positive": 0.0,
+      "controls": 3,
+      "correctly_empty": 3,
+      "zero_rate_all": 0.04762,
+      "p95_ms": 18.91
+    },
+    "hybrid_concept": {
+      "ndcg@10": 0.99016,
+      "mrr@10": 0.98611,
+      "recall@10": 0.79667,
+      "positive_queries": 60,
+      "zero_rate_positive": 0.0,
+      "controls": 3,
+      "correctly_empty": 3,
+      "zero_rate_all": 0.04762,
+      "p95_ms": 103.33
+    }
+  }
+}

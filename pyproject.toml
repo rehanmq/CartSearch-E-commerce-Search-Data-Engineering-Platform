@@ -1,0 +1,19 @@
+[project]
+name = "cartsearch"
+version = "1.0.0"
+description = "Medallion ETL and hybrid retrieval for retail catalogs"
+requires-python = ">=3.12"
+dynamic = ["dependencies"]
+
+[tool.setuptools.dynamic]
+dependencies = {file = ["requirements.txt"]}
+
+[tool.setuptools.package-data]
+cartsearch = ["*.sql"]
+
+[tool.setuptools.packages.find]
+include = ["cartsearch*"]
+
+[tool.pytest.ini_options]
+markers = ["integration: live database, broker, Spark and HTTP services"]
+testpaths = ["tests"]
